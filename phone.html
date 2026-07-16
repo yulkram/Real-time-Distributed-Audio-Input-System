@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html>
+    <head>
+        <meta name="viewport" content="width=device-width, initial-scale=1.0">
+        <title>Phone Mic</title>
+        <style>
+            body {
+                display: flex;
+                flex-direction: column;
+                align-items: center;
+                background-color: rgb(59, 95, 173);
+            }
+            .buttonsContainer{
+                display: flex;
+                align-items: center;
+                justify-content: center;
+            }
+            .buttons{
+                padding: 10px 20px;
+                cursor: pointer;
+                border-style: none;
+                border: none;
+                border-radius: 10px;
+                color: white;
+            }
+            #startBtn{
+                background-color: green;
+                padding: 10px 20px;
+                cursor: pointer;
+                margin: 20px;
+                border: none;
+                border-radius: 10px;
+            }
+            #stopBtn{
+                background-color: red;
+            }
+            .status{
+                margin-bottom: 20px;
+            }
+            .audioLevelContainer {
+                display: flex;
+                align-items: center;
+                justify-content: center;
+                margin-bottom: 20px;
+                gap: 10px;
+            }
+            .audioBar {
+                width: 150px;
+                height: 15px;
+                background-color: gray;
+                border-radius: 10px;
+            }
+            #fillBar {
+                width: 0%;
+                height: 100%;
+                background-color: green;
+                transition: width 0.1s ease;
+                border-radius: 10px;
+                overflow: hidden;
+            }
+        </style>
+    </head>
+    <body>
+        <h1>Microphone</h1>
+
+        <div>
+            <label>Phone ID:</label>
+            <select id="phoneId">
+                <option value="0">Phone 0</option>
+                <option value="1">Phone 1</option>
+                <option value="2">Phone 2</option>
+            </select>
+        </div>
+
+        <div class="buttonsContainer">
+            <button class="buttons" id="startBtn" onclick="startStreaming()">Start Streaming</button>
+            <button class="buttons" id="stopBtn" onclick="stopStreaming()" disabled>Stop Streaming</button>
+        </div>
+
+        <div class = status>
+            <label>Status: </label>
+            <span id="status">Not connected</span>
+        </div>
+
+        <div class="audioLevelContainer">
+            <label>Audio Level:</label>
+            <div class="audioBar">
+                <div id="fillBar"></div>
+            </div>
+        </div>
+
+        <div>
+            <label>Packets sent: </label>
+            <span id="packetsSent">0</span>
+        </div>
+
+        <script>
+            function checkWebSocketConnection(webSocket) {
+                if (webSocket.readyState === WebSocket.OPEN)
+                    return Promise.resolve();
+                return new Promise((resolve, reject) => {
+                    webSocket.onopen = () => resolve();
+                    webSocket.onerror = (err) => reject(err); 
+                });
+            }
+
+            function toPcmArray(audioBuffer) {
+                const pcmArray = new Int16Array(audioBuffer.length)
+                let audioSample;
+
+                for (let i = 0; i < audioBuffer.length; i++) {
+                        audioSample = audioBuffer[i];
+                        if (audioSample > 1) audioSample = 1;
+                        if (audioSample < -1) audioSample = -1;
+                        
+                        pcmArray[i] = audioSample * 32767;
+                    }
+                return pcmArray;
+            }
+
+            function buildPacket(phoneId, seqNum, audioBuffer) {
+                const pcmArray = toPcmArray(audioBuffer);
+
+                const packetHeader = new ArrayBuffer(5);
+                const headerView = new DataView(packetHeader);
+
+                headerView.setUint8(0, phoneId);
+                headerView.setUint32(1, seqNum, false);
+
+                const packet = new Uint8Array(5 + pcmArray.byteLength);
+                packet.set(new Uint8Array(packetHeader), 0);
+                packet.set(new Uint8Array(pcmArray.buffer), 5);
+
+                return packet;
+            }
+
+            function setStatus(status) {
+                document.getElementById("status").textContent = status;
+            }
+
+            let workletNode, webSocket, micSource, stream, audio;
+
+            async function startStreaming() {
+                let packetCount = 0;
+                let seqNum = 0;
+                const phoneId = parseInt(document.getElementById("phoneId").value);
+                webSocket = new WebSocket(`wss://${location.host}/ws/phone`);
+                webSocket.binaryType = "arraybuffer";
+
+                await checkWebSocketConnection(webSocket);
+                
+                webSocket.send(JSON.stringify({type: "identify", phone_id: phoneId}));
+                setStatus("Connected, initializing microphone...");
+                
+                stream = await navigator.mediaDevices.getUserMedia({audio: {sampleRate: 16000, channelCount: 1, echoCancellation: false, noiseSuppression: false}});
+                audio = new AudioContext({ sampleRate: 16000 });
+                micSource = audio.createMediaStreamSource(stream);
+
+                await audio.audioWorklet.addModule("pcmProcessor.js");
+                workletNode = new AudioWorkletNode(audio, "pcm-processor");
+                workletNode.port.onmessage = (event) => {
+                    if (webSocket.readyState !== WebSocket.OPEN) return;
+
+                    let audioBuffer = event.data;
+                    let audioSample;
+
+                    const packet = buildPacket(phoneId, seqNum, audioBuffer);
+                    webSocket.send(packet.buffer);
+                    seqNum++;
+                    packetCount++;
+                    document.getElementById("packetsSent").textContent = packetCount;
+
+                    let sumOfSquares = 0;
+                    for (let i = 0; i < audioBuffer.length; i++) {
+                        sumOfSquares += audioBuffer[i] * audioBuffer[i];
+                    }
+
+                    const rmsValue = Math.sqrt(sumOfSquares / audioBuffer.length);
+                    
+                    let fillWidth = rmsValue * 1200;
+                    if (fillWidth > 100) fillWidth = 100;
+                    document.getElementById("fillBar").style.width = fillWidth + "%";
+                };
+
+                micSource.connect(workletNode);
+                workletNode.connect(audio.destination);
+
+                document.getElementById("startBtn").disabled = true;
+                document.getElementById("stopBtn").disabled = false;
+                setStatus("Streaming...");
+            }
+
+            function stopStreaming() {
+                if (workletNode) workletNode.disconnect();
+                if (micSource) micSource.disconnect();
+                if (audio) audio.close();
+                if (stream) stream.getTracks().forEach(track => track.stop());
+                if (webSocket) webSocket.close();
+
+                document.getElementById("startBtn").disabled = false;
+                document.getElementById("stopBtn").disabled = true;
+                setStatus("Stopped streaming");
+            }
+        </script>
+    </body>
+</html>

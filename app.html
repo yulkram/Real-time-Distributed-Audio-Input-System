@@ -1,0 +1,260 @@
+<!DOCTYPE html>
+<html>
+    <head>
+        <meta name="viewport" content="width=device-width, initial-scale=1.0">
+        <title>Beamforming Demo</title>
+        <style>
+            body {
+                background-color: rgb(59, 95, 173);
+                padding-left: 20px;
+            }
+            h1, h2{
+                border-bottom: 2px solid black;
+            }
+            #thirdSpeaker{
+                 display: none;
+            }
+            .phone0ConfigContainer, .phone1ConfigContainer, .phone2ConfigContainer {
+                margin-bottom: 10px;
+            }
+            .speakersConfigContainer {
+                margin-bottom: 10px;
+            }
+            .speakersOptionsContainer, .speakerAangleContainer, .speakerBangleContainer, #thirdSpeaker {
+                margin-bottom: 10px;
+            }
+            .phone0StatusContainer, .phone1StatusContainer, .phone2StatusContainer {
+                margin-bottom: 10px;
+            }
+            .sessionNameContainer, .calibrationAndChunkContainer {
+                margin-bottom: 10px;
+            }
+            button{
+                cursor: pointer;
+                border-style: none;
+                border: none;
+                border-radius: 10px;
+                padding: 10px 20px;
+                color: white;
+            }
+            #btnSave, #btnStart{
+                background-color: green;
+            }
+            #btnStop{
+                background-color: red;
+            }
+            #chunk-log div {
+                font-family: monospace;
+                margin: 2px 0;
+            }
+        </style>
+    </head>
+    <body>
+        <h1>Beamforming Demo</h1>
+
+        <div class="configurationContainer">
+            <h2>Configuration</h2>
+            <div class="phonesConfigContainer">
+                <div class="phone0ConfigContainer">
+                    <label>Phone 0:</label>
+                    <label>X:</label>
+                    <input type="number" id="p0x" value="0" step="0.1">
+                    <label>Y:</label>
+                    <input type="number" id="p0y" value="0" step="0.1">
+                </div>
+                <div class="phone1ConfigContainer">
+                    <label>Phone 1:</label>
+                    <label>X:</label>
+                    <input type="number" id="p1x" value="0" step="0.1">
+                    <label>Y:</label>
+                    <input type="number" id="p1y" value="0" step="0.1">
+                </div>
+                <div class="phone2ConfigContainer">
+                    <label>Phone 2:</label>
+                    <label>X:</label>
+                    <input type="number" id="p2x" value="0" step="0.1">
+                    <label>Y:</label>
+                    <input type="number" id="p2y" value="0" step="0.1">
+                </div>
+            </div>
+            <div class = speakersConfigContainer>
+                <div class="speakersOptionsContainer">
+                    <label>Speakers:</label>
+                    <select id="optionSpeakers" onchange="updateSpeakerOptionsField()">
+                        <option value="2" selected>2</option>
+                        <option value="3">3</option>
+                    </select>
+                </div>
+                <div class="speakerAangleContainer">
+                    <label>Speaker A:</label>
+                    <input type="number" id="dirA" value="0" min="0" max="359"> degrees
+                </div>
+                <div class="speakerBangleContainer">
+                    <label>Speaker B:</label>
+                    <input type="number" id="dirB" value="0" min="0" max="359"> degrees
+                </div>
+                <div id="thirdSpeaker">
+                    <label>Speaker C:</label>
+                    <input type="number" id="dirC" value="0" min="0" max="359"> degrees
+                </div>
+                <button id="btnSave" onclick="saveConfig()">Save Config</button>
+                <span id="configMsg"></span>
+            </div>
+        </div>
+
+        <div class="phonesContainer">
+            <h2>Phones</h2>
+            <div class="phone0StatusContainer">
+                <label>Phone 0: </label>
+                <span id="phone0Status">Disconnected</span>
+            </div>
+            <div class="phone1StatusContainer">
+                <label>Phone 1: </label>
+                <span id="phone1Status">Disconnected</span>
+            </div>
+            <div class="phone2StatusContainer">
+                <label>Phone 2: </label>
+                <span id="phone2Status">Disconnected</span>
+            </div>
+        </div>
+
+        <div class="liveBeamformingContainer">
+            <h2>Live Beamforming</h2>
+            <div class="sessionNameContainer">
+                <label>Session Name:</label>
+                <input type="text" id="liveSessionName" value="1">
+            </div>
+            <div class="calibrationAndChunkContainer">
+                <label>Calibration:</label>
+                <input type="number" id="calDur" value="5" min="3" max="10" step="1"> sec
+                <label>Chunk:</label>
+                <input type="number" id="chunkDur" value="3" min="1" max="5" step="1"> sec
+            </div>
+            <div>
+                <button id="btnStart" onclick="startLive()">Start Live Streaming</button>
+                <button id="btnStop" onclick="stopLive()" disabled>Stop</button>
+                <span id="liveStatus">IDLE</span>
+            </div>
+            <p>
+                Calibration: All speakers can talk normally. After Calibration, the chunks are then processed with Closest/DAS/MVDR, the best one will be sent.
+            </p>
+        </div>
+
+        <div>
+            <h2>Log</h2>
+            <div id="chunk-log"></div>
+            <div id="log"></div>
+        </div>
+
+        <script>
+            setInterval(refreshStatus, 1000);
+            
+            function updateSpeakerOptionsField() {
+                let speakers = parseInt(document.getElementById("optionSpeakers").value);
+                if (speakers === 2) {
+                    document.getElementById("thirdSpeaker").style.display = "none";
+                }
+                else if (speakers === 3) {
+                    document.getElementById("thirdSpeaker").style.display = "block";
+                }
+            }
+            
+            function log(msg) {
+                let el = document.getElementById("log");
+                let time = new Date().toLocaleTimeString('en-US');
+                el.innerHTML += "[" + time + "] " + msg + "<br>";
+                el.scrollTop = el.scrollHeight;
+            }
+
+            async function saveConfig() {
+                const speakers = parseInt(document.getElementById("optionSpeakers").value);
+                const speakerDirs = {
+                    "Speaker A": parseFloat(document.getElementById("dirA").value),
+                    "Speaker B": parseFloat(document.getElementById("dirB").value),
+                };
+                if (speakers === 3) speakerDirs["Speaker C"] = parseFloat(document.getElementById("dirC").value);
+                const cfg = {
+                    phone_positions: [
+                        { x: parseFloat(document.getElementById("p0x").value), y: parseFloat(document.getElementById("p0y").value) },
+                        { x: parseFloat(document.getElementById("p1x").value), y: parseFloat(document.getElementById("p1y").value) },
+                        { x: parseFloat(document.getElementById("p2x").value), y: parseFloat(document.getElementById("p2y").value) }
+                    ],
+                    speaker_directions: speakerDirs
+                };
+                
+                document.getElementById("configMsg").textContent = "Saved";
+                await fetch("/api/config", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(cfg)});
+                log("Configuration saved.");
+            }
+
+            let lastProcessedChunk = -1;
+
+            async function refreshStatus() {
+                let response = await fetch("/api/status");
+                const data = await response.json();
+
+                for (let i = 0; i < 3; i++) {
+                    if (data.phones_active.includes(i))
+                        document.getElementById("phone" + i + "Status").textContent = "Connected. Packets Received: " + data.packets_total[i];
+                    else
+                        document.getElementById("phone" + i + "Status").textContent = "Disconnected";
+                }
+
+                if (data.is_live && data.liveInfo) {
+                    document.getElementById("btnStart").disabled = true;
+                    document.getElementById("btnStop").disabled = false;
+
+                    if (data.liveInfo.phase == "streaming") {
+                        document.getElementById("liveStatus").textContent = "STREAMING";
+
+                        let chunks = data.liveInfo.chunks;
+                        if (chunks && chunks.length > 0) {
+                            let latestChunk = chunks[chunks.length - 1];
+                            
+                            if (latestChunk.chunk != lastProcessedChunk) {
+                                log("Chunk " + latestChunk.chunk + " processed t+" + latestChunk.elapsed_s + "s (" + latestChunk.processing_ms + "ms)");
+                                lastProcessedChunk = latestChunk.chunk;
+                            }
+                        }
+                    }
+                }else {
+                    document.getElementById("btnStart").disabled = false;
+                    document.getElementById("btnStop").disabled = true;
+                    document.getElementById("liveStatus").textContent = "IDLE";
+                    lastProcessedChunk = -1;
+                }
+            }
+
+            async function startLive() {
+                const name = document.getElementById("liveSessionName").value.trim() || "live_" + Date.now();
+                const tCalibration = parseFloat(document.getElementById("calDur").value);
+                const chunk = parseFloat(document.getElementById("chunkDur").value);
+                const response = await fetch("/api/live/start", {
+                    method: "POST", headers: {"Content-Type": "application/json"},
+                    body: JSON.stringify({ session_name: name, calibration_duration: tCalibration, chunk_duration: chunk })
+                });
+                const data = await response.json();
+                if (data.error)
+                    log("Error: "+ data.message)
+                else {
+                    document.getElementById("btnStart").disabled = true;
+                    document.getElementById("btnStop").disabled = false;
+                    document.getElementById("liveStatus").textContent = "CALIBRATING";
+                    document.getElementById("chunk-log").innerHTML = '';
+                    log("Live started: "+ name + " (calibration duration: " + tCalibration + "s, duration per chunk: " + chunk + "s)");
+                }
+                    
+            }
+
+            async function stopLive() {
+                const resp = await fetch("/api/live/stop", {method: "POST", headers: {"Content-Type": "application/json"}, body: "{}"});
+                const data = await resp.json();
+                document.getElementById("btnStart").disabled = false;
+                document.getElementById("btnStop").disabled = true;
+                document.getElementById("liveStatus").textContent = "IDLE";
+                log("Live Stopped: " + data.chunks_processed + " chunks, " + data.elapsed_seconds + "s");
+            }
+
+        </script>
+    </body>
+</html>
