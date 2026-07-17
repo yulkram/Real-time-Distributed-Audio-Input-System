@@ -416,13 +416,13 @@ async def handleStopLive(request):
     })
 
 async def getAppHTML(request):
-    return web.FileResponse("app.html")
+    return web.FileResponse("../../app.html")
 
 async def getPhoneHTML(request):
-    return web.FileResponse("phone.html")
+    return web.FileResponse("../../phone.html")
 
 async def getAudioProcessor(request):
-    return web.FileResponse("pcmProcessor.js", headers={"Content-Type": "application/javascript"})
+    return web.FileResponse("../../pcmProcessor.js", headers={"Content-Type": "application/javascript"})
 
 
 def createApp():
@@ -444,7 +444,7 @@ if __name__ == "__main__":
     sslContext.load_cert_chain("certificate.pem", "key.pem")
 
     print("Beamforming Demo server is ready")
-    print("App url:   https://localhost:8080/")
-    print("Phone url: https://localhost:8080/phone")
+    print("App url:   https://<yourip>:8080/")
+    print("Phone url: https://<yourip>:8080/phone")
 
     web.run_app(app, host="0.0.0.0", port=8080, ssl_context=sslContext)
